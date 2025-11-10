@@ -1,0 +1,397 @@
+{
+  "name": "Form → Clean → Enrich → Validated Sheet",
+  "nodes": [
+    {
+      "parameters": {
+        "functionCode": "const row = items[0].json;\n\n// Normalize full name\nconst name = row['Full name'].toString().trim().replace(/\\s+/g, ' ')\n  .split(' ').map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ');\n\n// Normalize and validate email\nconst email = row['Email Address'].toString().trim().toLowerCase();\nconst emailValid = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\n\n// Normalize company name\nconst company = row['Company Name'].toString().trim().replace(/\\s+/g, ' ')\n  .split(' ').map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ');\n\n// Normalize phone number\nlet phone = row['Phone Number'].toString().replace(/\\D/g, '');\nif (!phone.startsWith('91')) phone = '91' + phone;\nphone = '+' + phone;\n\n// Timestamp\nconst timestamp = new Date().toISOString();\n\nreturn [{\n  json: {\n    ...row,\n    'Full name': name,\n    'Email Address': email,\n    'Email Valid': emailValid,\n    'Phone Number': phone,\n    'Company Name': company,\n    'Cleaned At': timestamp\n  }\n}];\n"
+      },
+      "name": "Clean & Validate",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        -32
+      ],
+      "id": "75e32c34-c2c0-4d7e-89c7-7ef66ed60457"
+    },
+    {
+      "parameters": {
+        "channel": "#lead-alerts",
+        "text": "=New validated lead: {{ $json['Full name'] }} {{ $json.output.priority }}\nService: {{$json[\"Service Interested In\"]}}\nSummary: {{ $json.output.summary }}\n📎 Check the Enriched Leads Sheet.",
+        "otherOptions": {},
+        "attachments": []
+      },
+      "name": "Slack Notify",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 1,
+      "position": [
+        416,
+        -128
+      ],
+      "id": "c820cf30-d29d-4326-a38f-100419ad000f",
+      "credentials": {
+        "slackApi": {
+          "id": "ZM6MQDZge8nNytOJ",
+          "name": "Slack account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1fAK8q9QTwAiLTFOcrX-ff3XVLsr8BXhcuxrvMEL5g2c",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1262817733,
+          "mode": "list",
+          "cachedResultName": "Form Responses 1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1fAK8q9QTwAiLTFOcrX-ff3XVLsr8BXhcuxrvMEL5g2c/edit#gid=1262817733"
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        -608,
+        -32
+      ],
+      "id": "0e4fb5e6-6d1f-41df-9642-d9bc464ecc4c",
+      "name": "Google Sheets Trigger",
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "2S8SdqVKTkMgpCxE",
+          "name": "Google Sheets Trigger account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "You are a CRM lead classification bot.\n\nONLY reply with valid JSON. DO NOT add comments or explanation.\n\nYour job:\n1. Classify lead priority:\n   - If 2+ services OR message is long → \"Hot\"\n   - 1 service OR short message → \"Warm\"\n   - Vague or empty → \"Cold\"\n\n2. Summarize user intent in 1 line.\n3. Enrich company info: If unknown, use:\n   - industry: \"General\"\n   - companySize: \"1–10\"\n\nRespond with ONLY this JSON format:\n{\n  \"priority\": \"Hot\",\n  \"summary\": \"User wants help with automation and optimization.\",\n  \"industry\": \"Software\",\n  \"companySize\": \"51–200\"\n}\n\nInput:\n- Services: {{$json[\"Service Interested In\"]}}\n- Message: {{$json[\"Message/ Notes\"]}}\n- Company: {{$json[\"Company Name\"]}}\n",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -144,
+        80
+      ],
+      "id": "032fc168-c145-4c3b-b733-d2dbd7dc116e",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        320
+      ],
+      "id": "14168f29-e9ef-4afb-8378-abf83c55d8ad",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "00qWAd4aFKlt9WmQ",
+          "name": "Google Gemini(PaLM) Api account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"priority\": { \"type\": \"string\" },\n    \"summary\": { \"type\": \"string\" },\n    \"industry\": { \"type\": \"string\" },\n    \"companySize\": { \"type\": \"string\" }\n  }\n}\n"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        32,
+        336
+      ],
+      "id": "91b3765c-5680-42c8-a7d5-cc8c46078a83",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        192,
+        -32
+      ],
+      "id": "fe7c1635-3ecd-4e19-9ba2-398287d349ef",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1q2o9KDptFDOTvIftLB657iswek887QD6eH5Ndje4lPo",
+          "mode": "list",
+          "cachedResultName": "Enriched Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1q2o9KDptFDOTvIftLB657iswek887QD6eH5Ndje4lPo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1q2o9KDptFDOTvIftLB657iswek887QD6eH5Ndje4lPo/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            " Full Name ": "={{ $json[\"Full name\"] }}",
+            "Email": "={{ $json[\"Email Address\"] }}",
+            "Phone": "={{ $json[\"Phone Number\"] }}",
+            "Company Name  ": "={{ $json[\"Company Name\"] }}",
+            "Service Interested In  ": "={{ $json[\"Service Interested In\"] }}",
+            "Message / Notes  \r": "={{ $json[\"Message/ Notes\"] }}",
+            "Priority  ": "={{ $json.output.priority }}",
+            "Summary  ": "={{ $json.output.summary }}",
+            "Industry": "={{ $json.output.industry }}",
+            "Company Size  \r": "={{ $json.output.companySize }}",
+            "Email Valid  \r": "={{ $json[\"Email Valid\"] }}",
+            "Cleaned At": "={{ $json[\"Cleaned At\"] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": " Full Name ",
+              "displayName": " Full Name ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company Name  ",
+              "displayName": "Company Name  ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Service Interested In  ",
+              "displayName": "Service Interested In  ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message / Notes  \r",
+              "displayName": "Message / Notes  \r",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Priority  ",
+              "displayName": "Priority  ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Summary  ",
+              "displayName": "Summary  ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company Size  \r",
+              "displayName": "Company Size  \r",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email Valid  \r",
+              "displayName": "Email Valid  \r",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Cleaned At",
+              "displayName": "Cleaned At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        416,
+        64
+      ],
+      "id": "c21f9f14-9579-4044-9ac1-ca6f4f7b6795",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "qkYhaXbIuqSOvQhU",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Clean & Validate": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "Clean & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Slack Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "4ec59d1c-fe6b-483e-8b0e-5faa39e1adf8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "783d7821794781d7674a6665cfa80d9eb1a40f66c841a9a485f599621972610d"
+  },
+  "id": "adDasXe6nrODoFLJ",
+  "tags": []
+}
